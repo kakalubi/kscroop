@@ -96,6 +96,217 @@ async fn remove_bucket(app: AppHandle, name: String) -> Result<OperationResult, 
 }
 
 #[tauri::command]
+async fn update_bucket(
+    app: AppHandle,
+    old_name: String,
+    new_name: String,
+    new_url: String,
+    new_branch: String,
+) -> Result<OperationResult, String> {
+    let old_n = old_name.trim().to_string();
+    let new_n = new_name.trim().to_string();
+    let url = new_url.trim().to_string();
+    let branch = new_branch.trim().to_string();
+
+    if old_n.is_empty() || new_n.is_empty() || url.is_empty() {
+        return Err("Bucket 名称和 Git 地址不能为空".to_string());
+    }
+    if old_n.contains(['/', '\\']) || new_n.contains(['/', '\\']) || new_n.contains("..") {
+        return Err("Bucket 名称不能包含路径字符".to_string());
+    }
+
+    let start = std::time::Instant::now();
+    let app_clone = app.clone();
+    let old_for_run = old_n.clone();
+    let new_for_run = new_n.clone();
+    let url_for_run = url.clone();
+    let branch_for_run = branch.clone();
+
+    let res = tokio::task::spawn_blocking(move || {
+        let provider = ScoopProvider::new();
+        let buckets_dir = provider.buckets_dir();
+        let mut bucket_path = buckets_dir.join(&old_for_run);
+
+        if !bucket_path.is_dir() {
+            return Err(format!("Bucket '{}' 不存在", old_for_run));
+        }
+
+        // 1. Rename directory if name changed
+        if new_for_run != old_for_run {
+            let target_path = buckets_dir.join(&new_for_run);
+            if target_path.exists() {
+                return Err(format!("目标 Bucket '{}' 已存在", new_for_run));
+            }
+            std::fs::rename(&bucket_path, &target_path)
+                .map_err(|e| format!("重命名 Bucket 目录失败: {}", e))?;
+            bucket_path = target_path;
+
+            // Keep installed apps' bucket reference in sync
+            let mut updated_apps = 0usize;
+            if let Ok(entries) = std::fs::read_dir(provider.apps_dir()) {
+                for entry in entries.flatten() {
+                    let cur = entry.path().join("current");
+                    let meta_path = if cur.join("scoop-install.json").is_file() {
+                        cur.join("scoop-install.json")
+                    } else if cur.join("install.json").is_file() {
+                        cur.join("install.json")
+                    } else {
+                        continue;
+                    };
+                    if let Ok(raw) = std::fs::read_to_string(&meta_path) {
+                        if let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&raw) {
+                            let matches = json
+                                .get("bucket")
+                                .and_then(|v| v.as_str())
+                                .is_some_and(|b| b == old_for_run);
+                            if matches {
+                                if let Some(obj) = json.as_object_mut() {
+                                    obj.insert(
+                                        "bucket".to_string(),
+                                        serde_json::Value::String(new_for_run.clone()),
+                                    );
+                                    if let Ok(out) = serde_json::to_string_pretty(&json) {
+                                        if std::fs::write(&meta_path, out).is_ok() {
+                                            updated_apps += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            emit_log(
+                &app_clone,
+                "ok",
+                &format!(
+                    "[bucket] 已重命名 {} -> {}（同步更新 {} 个已装软件来源）",
+                    old_for_run, new_for_run, updated_apps
+                ),
+            );
+        }
+
+        // 2. Update remote origin URL
+        let mut set_url = std::process::Command::new("git");
+        set_url
+            .current_dir(&bucket_path)
+            .args(["remote", "set-url", "origin", &url_for_run]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            set_url.creation_flags(0x08000000);
+        }
+        let out = set_url
+            .output()
+            .map_err(|e| format!("无法执行 git.exe: {}", e))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(format!("更新 Git 地址失败: {}", err));
+        }
+        emit_log(
+            &app_clone,
+            "ok",
+            &format!("[bucket] {} remote origin -> {}", new_for_run, url_for_run),
+        );
+
+        // 3. Switch branch if requested and different
+        if !branch_for_run.is_empty() {
+            let mut cur_branch_cmd = std::process::Command::new("git");
+            cur_branch_cmd
+                .current_dir(&bucket_path)
+                .args(["rev-parse", "--abbrev-ref", "HEAD"]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cur_branch_cmd.creation_flags(0x08000000);
+            }
+            let current_branch = cur_branch_cmd
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+
+            if current_branch != branch_for_run {
+                let proxy = provider.configured_proxy();
+                let mut fetch_cmd = std::process::Command::new("git");
+                fetch_cmd.current_dir(&bucket_path);
+                if let Some(p) = proxy {
+                    let formatted = if p.starts_with("http://")
+                        || p.starts_with("https://")
+                        || p.starts_with("socks")
+                    {
+                        p
+                    } else {
+                        format!("http://{}", p)
+                    };
+                    fetch_cmd
+                        .arg("-c")
+                        .arg(format!("http.proxy={}", formatted))
+                        .arg("-c")
+                        .arg(format!("https.proxy={}", formatted));
+                }
+                fetch_cmd.args(["fetch", "origin", &branch_for_run]);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    fetch_cmd.creation_flags(0x08000000);
+                }
+                let fetch_out = fetch_cmd
+                    .output()
+                    .map_err(|e| format!("拉取分支失败: {}", e))?;
+                if !fetch_out.status.success() {
+                    let err = String::from_utf8_lossy(&fetch_out.stderr).trim().to_string();
+                    return Err(format!("拉取分支 '{}' 失败: {}", branch_for_run, err));
+                }
+
+                let mut checkout_cmd = std::process::Command::new("git");
+                checkout_cmd
+                    .current_dir(&bucket_path)
+                    .args(["checkout", "-B", &branch_for_run, &format!("origin/{}", branch_for_run)]);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    checkout_cmd.creation_flags(0x08000000);
+                }
+                let co_out = checkout_cmd
+                    .output()
+                    .map_err(|e| format!("切换分支失败: {}", e))?;
+                if !co_out.status.success() {
+                    let err = String::from_utf8_lossy(&co_out.stderr).trim().to_string();
+                    return Err(format!("切换分支 '{}' 失败: {}", branch_for_run, err));
+                }
+                emit_log(
+                    &app_clone,
+                    "ok",
+                    &format!("[bucket] {} 分支已切换为 {}", new_for_run, branch_for_run),
+                );
+            }
+        }
+
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let duration_ms = start.elapsed().as_millis() as u64;
+    match res {
+        Ok(()) => Ok(OperationResult {
+            success: true,
+            message: format!("已更新 Bucket '{}'", new_n),
+            duration_ms,
+        }),
+        Err(e) => {
+            emit_log(&app, "err", &format!("[bucket] {}", e));
+            Ok(OperationResult {
+                success: false,
+                message: e,
+                duration_ms,
+            })
+        }
+    }
+}
+
+#[tauri::command]
 async fn install_package(
     app: AppHandle,
     bucket: String,
@@ -692,6 +903,7 @@ pub fn run() {
             browse_bucket,
             refresh_buckets,
             add_bucket,
+            update_bucket,
             remove_bucket,
             install_package,
             update_package,

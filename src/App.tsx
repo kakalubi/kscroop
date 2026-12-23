@@ -15,6 +15,7 @@ import {
   Layers,
   Lock,
   Moon,
+  Pencil,
   Pin,
   Plus,
   RefreshCw,
@@ -127,10 +128,15 @@ export default function App() {
   });
   const [draggingPane, setDraggingPane] = useState<"sidebar" | "console" | null>(null);
 
-  // Add bucket modal
+  // Add / Edit / Delete bucket modals
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newBucketName, setNewBucketName] = useState("");
   const [newBucketUrl, setNewBucketUrl] = useState("");
+  const [editBucketTarget, setEditBucketTarget] = useState<BucketInfo | null>(null);
+  const [editBucketName, setEditBucketName] = useState("");
+  const [editBucketUrl, setEditBucketUrl] = useState("");
+  const [editBucketBranch, setEditBucketBranch] = useState("");
+  const [deleteBucketTarget, setDeleteBucketTarget] = useState<BucketInfo | null>(null);
 
   // Settings & Scoop Init state
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("retention");
@@ -400,6 +406,54 @@ export default function App() {
       }
     } catch (e) {
       showToast(`探测失败: ${String(e)}`);
+    }
+  };
+
+  const openEditBucket = useCallback((b: BucketInfo) => {
+    setEditBucketTarget(b);
+    setEditBucketName(b.name);
+    setEditBucketUrl(b.remoteUrl);
+    setEditBucketBranch(b.branch);
+  }, []);
+
+  const handleSaveEditBucket = async () => {
+    if (!editBucketTarget) return;
+    const oldName = editBucketTarget.name;
+    const nextName = editBucketName.trim();
+    const nextUrl = editBucketUrl.trim();
+    const nextBranch = editBucketBranch.trim();
+    if (!nextName || !nextUrl) {
+      showToast(`${t("modal.bucketName")} / ${t("modal.bucketUrl")}`);
+      return;
+    }
+    setEditBucketTarget(null);
+    await runAction(`${t("bucket.edit")} ${oldName}`, () =>
+      api.updateBucket(oldName, nextName, nextUrl, nextBranch),
+    );
+    if (selectedBucketId === oldName) {
+      setSelectedBucketId(nextName);
+    }
+    if (expandedBuckets.has(oldName) && nextName !== oldName) {
+      setExpandedBuckets((prev) => {
+        const s = new Set(prev);
+        s.delete(oldName);
+        s.add(nextName);
+        return s;
+      });
+    }
+    if (view === "bucket" && (selectedBucketId === oldName || selectedBucketId === nextName)) {
+      openBucketExplorer(nextName);
+    }
+  };
+
+  const handleConfirmDeleteBucket = async () => {
+    if (!deleteBucketTarget) return;
+    const targetName = deleteBucketTarget.name;
+    setDeleteBucketTarget(null);
+    await runAction(`${t("bucket.remove")} (${targetName})`, () => api.removeBucket(targetName));
+    if (selectedBucketId === targetName) {
+      setSelectedBucketId(null);
+      setView("updates");
     }
   };
 
@@ -770,7 +824,7 @@ export default function App() {
                 return (
                   <div key={b.id}>
                     <div
-                      className="flex items-center gap-0.5 rounded-md transition-colors"
+                      className="group flex items-center gap-0.5 rounded-md transition-colors"
                       style={isBucketActive ? { background: "var(--accent-soft)" } : undefined}
                     >
                       <button
@@ -786,9 +840,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => openBucketExplorer(b.name)}
-                        className="flex-1 flex items-center justify-between gap-2 py-1.5 pr-2 text-xs font-medium text-left min-w-0 cursor-pointer"
+                        className="flex-1 flex items-center justify-between gap-2 py-1.5 pr-1.5 text-xs font-medium text-left min-w-0 cursor-pointer"
                         style={{ color: isBucketActive ? "var(--accent)" : "var(--text)" }}
-                        title={`点击浏览 ${b.name} 全部 ${b.manifestCount} 个软件`}
+                        title={`${b.name} (${b.installedCount} / ${b.manifestCount})`}
                       >
                         <span className="flex items-center gap-1.5 min-w-0">
                           <FolderGit2 className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--accent)" }} />
@@ -814,6 +868,19 @@ export default function App() {
                             {b.installedCount} / {b.manifestCount}
                           </span>
                         </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditBucket(b);
+                        }}
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 mr-1 rounded transition-opacity cursor-pointer"
+                        style={{ color: "var(--text-muted)" }}
+                        title={t("bucket.edit")}
+                      >
+                        <Pencil className="w-3 h-3" />
                       </button>
                     </div>
 
@@ -1628,19 +1695,26 @@ export default function App() {
                         total: selectedBucket.manifestCount,
                       })}
                     </span>
+                    <button
+                      type="button"
+                      disabled={!!busyMsg}
+                      onClick={() => openEditBucket(selectedBucket)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs cursor-pointer disabled:opacity-45"
+                      style={{ background: "var(--surface)", borderColor: "var(--border)", color: "var(--text)" }}
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>{t("bucket.edit")}</span>
+                    </button>
                     {!["main", "extras"].includes(selectedBucket.name) && (
                       <button
                         type="button"
                         disabled={!!busyMsg}
-                        onClick={() =>
-                          runAction(`${t("bucket.remove")} (${selectedBucket.name})`, () =>
-                            api.removeBucket(selectedBucket.name),
-                          ).then(() => setView("updates"))
-                        }
-                        className="px-2.5 py-1 rounded border text-xs cursor-pointer disabled:opacity-45"
+                        onClick={() => setDeleteBucketTarget(selectedBucket)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs cursor-pointer disabled:opacity-45"
                         style={{ background: "var(--surface)", borderColor: "var(--border)", color: "var(--err)" }}
                       >
-                        {t("bucket.remove")}
+                        <Trash2 className="w-3 h-3" />
+                        <span>{t("bucket.remove")}</span>
                       </button>
                     )}
                   </div>
@@ -2809,6 +2883,156 @@ export default function App() {
                   style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
                 >
                   {t("modal.confirm")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Bucket Modal */}
+      {editBucketTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setEditBucketTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border shadow-2xl overflow-hidden"
+            style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="flex items-center justify-between px-4 py-3 border-b"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <div>
+                <h2 className="text-sm font-semibold">{t("modal.editBucketTitle")}</h2>
+                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {t("modal.editBucketDesc")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditBucketTarget(null)}
+                className="p-1 rounded cursor-pointer"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5 text-xs">
+              <div className="space-y-1">
+                <label className="block" style={{ color: "var(--text-muted)" }}>
+                  {t("modal.bucketName")}
+                </label>
+                <input
+                  type="text"
+                  disabled={["main", "extras"].includes(editBucketTarget.name)}
+                  value={editBucketName}
+                  onChange={(e) => setEditBucketName(e.target.value)}
+                  className="w-full h-8 px-2.5 rounded-md border outline-none disabled:opacity-60"
+                  style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
+                />
+                {["main", "extras"].includes(editBucketTarget.name) && (
+                  <p className="text-[11px]" style={{ color: "var(--text-faint)" }}>
+                    {t("modal.coreNameHint")}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="block" style={{ color: "var(--text-muted)" }}>
+                  {t("modal.bucketUrl")}
+                </label>
+                <input
+                  type="url"
+                  value={editBucketUrl}
+                  onChange={(e) => setEditBucketUrl(e.target.value)}
+                  className="w-full h-8 px-2.5 rounded-md border outline-none"
+                  style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block" style={{ color: "var(--text-muted)" }}>
+                  {t("modal.bucketBranch")}
+                </label>
+                <input
+                  type="text"
+                  value={editBucketBranch}
+                  onChange={(e) => setEditBucketBranch(e.target.value)}
+                  placeholder="master / main"
+                  className="w-full h-8 px-2.5 rounded-md border outline-none"
+                  style={{ background: "var(--bg)", borderColor: "var(--border)", color: "var(--text)" }}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditBucketTarget(null)}
+                  className="h-8 px-3 rounded-md border cursor-pointer"
+                  style={{ background: "var(--bg)", borderColor: "var(--border)" }}
+                >
+                  {t("modal.cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEditBucket}
+                  className="h-8 px-3.5 rounded-md font-medium cursor-pointer"
+                  style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
+                >
+                  {t("modal.save")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Bucket Modal */}
+      {deleteBucketTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setDeleteBucketTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border shadow-2xl overflow-hidden"
+            style={{ background: "var(--surface)", borderColor: "var(--border)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b" style={{ borderColor: "var(--border)" }}>
+              <h2 className="text-sm font-semibold">{t("modal.delBucketTitle")}</h2>
+            </div>
+            <div className="p-4 space-y-3 text-xs">
+              <p className="leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                {t("modal.delBucketDesc", { name: deleteBucketTarget.name })}
+              </p>
+              {deleteBucketTarget.installedCount > 0 && (
+                <div
+                  className="px-3 py-2 rounded-md border"
+                  style={{ background: "var(--warn-soft)", borderColor: "var(--warn)", color: "var(--warn)" }}
+                >
+                  {t("modal.delBucketUsedWarn", { n: deleteBucketTarget.installedCount })}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteBucketTarget(null)}
+                  className="h-8 px-3 rounded-md border cursor-pointer"
+                  style={{ background: "var(--bg)", borderColor: "var(--border)" }}
+                >
+                  {t("modal.cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteBucket}
+                  className="h-8 px-3.5 rounded-md font-medium cursor-pointer"
+                  style={{ background: "var(--err)", color: "#fff" }}
+                >
+                  {t("modal.delConfirm")}
                 </button>
               </div>
             </div>

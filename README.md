@@ -15,6 +15,13 @@ A fast, lightweight, tree-structured desktop GUI for the [Scoop](https://scoop.s
 - **Scoop Setup & Config Center**: Initialize Scoop from scratch (custom directories, proxy, mirrors, essentials, buckets) or edit `config.json` directly.
 - **i18n + Hot-Reloadable Locales**: Built-in `简体中文`, `English`, and `日本語`, plus hot-reloadable user `.json` locale packs.
 
+## Install via Scoop
+
+```powershell
+scoop bucket add kakalubi https://github.com/kakalubi/scoop-bucket
+scoop install kakalubi/kscroop
+```
+
 ## Development
 
 ```bash

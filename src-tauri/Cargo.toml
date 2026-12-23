@@ -1,6 +1,6 @@
 [package]
 name = "kscroop"
-version = "0.1.0"
+version = "0.1.1"
 description = "A tree-structured Scoop desktop workbench with proxy-safe git.exe bucket refresh, version timeline, and download history."
 authors = ["kelylubi"]
 edition = "2021"

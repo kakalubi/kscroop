@@ -22,6 +22,8 @@ export const api = {
   refreshBuckets: () => invoke<OperationResult>("refresh_buckets"),
   addBucket: (name: string, url: string) =>
     invoke<OperationResult>("add_bucket", { name, url }),
+  updateBucket: (oldName: string, newName: string, newUrl: string, newBranch: string) =>
+    invoke<OperationResult>("update_bucket", { oldName, newName, newUrl, newBranch }),
   removeBucket: (name: string) =>
     invoke<OperationResult>("remove_bucket", { name }),
   installPackage: (bucket: string, name: string, version: string) =>
