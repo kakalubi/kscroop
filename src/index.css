@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f7f9;
+  --sidebar: #eef1f5;
+  --surface: #ffffff;
+  --surface-hover: #f1f5f9;
+  --border: #dde3ec;
+  --text: #111827;
+  --text-muted: #526074;
+  --text-faint: #8a97aa;
+  --accent: #0284c7;
+  --accent-soft: rgba(2, 132, 199, 0.11);
+  --accent-fg: #ffffff;
+  --ok: #15803d;
+  --ok-soft: rgba(21, 128, 61, 0.12);
+  --warn: #b45309;
+  --warn-soft: rgba(180, 83, 9, 0.13);
+  --lock: #7c3aed;
+  --lock-soft: rgba(124, 58, 237, 0.13);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.12);
+}
+
+html.dark {
+  --bg: #0c0f14;
+  --sidebar: #11151c;
+  --surface: #161b24;
+  --surface-hover: #1d2430;
+  --border: #242c3a;
+  --text: #e8edf5;
+  --text-muted: #93a1b8;
+  --text-faint: #5f6d84;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.13);
+  --accent-fg: #07131d;
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.13);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+  --lock: #c084fc;
+  --lock-soft: rgba(192, 132, 252, 0.16);
+  --err: #f87171;
+  --err-soft: rgba(248, 113, 113, 0.14);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
+.tree-children {
+  position: relative;
+  margin-left: 13px;
+  padding-left: 11px;
+  border-left: 1px solid var(--border);
+}
+
+.tree-leaf {
+  position: relative;
+}
+
+.tree-leaf::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: 50%;
+  width: 9px;
+  height: 1px;
+  background: var(--border);
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.resizer-v {
+  width: 5px;
+  cursor: col-resize;
+  flex-shrink: 0;
+  position: relative;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.resizer-v::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--border);
+  transition: background 120ms ease, width 120ms ease, left 120ms ease;
+}
+
+.resizer-v:hover::after,
+.resizer-v.dragging::after {
+  background: var(--accent);
+  width: 2px;
+  left: 1.5px;
+}
+
+.resizer-h {
+  height: 5px;
+  cursor: row-resize;
+  flex-shrink: 0;
+  position: relative;
+  background: transparent;
+}
+
+.resizer-h::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 1px;
+  background: var(--border);
+  transition: background 120ms ease, height 120ms ease, top 120ms ease;
+}
+
+.resizer-h:hover::after,
+.resizer-h.dragging::after {
+  background: var(--accent);
+  height: 2px;
+  top: 1.5px;
+}
